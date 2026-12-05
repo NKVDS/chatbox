@@ -1,7 +1,10 @@
 import type { ApiRequestOptions, ModelDependencies } from '@shared/types/adapters'
 import type { SentryScope } from '@shared/utils/sentry_adapter'
+import { generateText, streamText } from 'ai'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ModelProviderType } from '../../../types'
+import { ModelProviderType, SessionSettingsSchema } from '../../../types'
+import { getReasoningControlOptions, getReasoningProviderOptions } from '../../../utils/reasoning-control'
+import { withResolvedModelApiStyle } from '../../api-style'
 import type { CreateModelConfig } from '../../types'
 import { createCustomProviderModel } from '../../utils'
 import CustomClaude from './custom-claude'
@@ -235,6 +238,8 @@ describe('custom provider network compatibility', () => {
         retry: 0,
       })
     )
+    const post = apiRequest.mock.calls.find(([request]) => request.method === 'POST')?.[0]
+    expect(JSON.parse(String(post?.body))).not.toHaveProperty('labels')
     expect(apiRequest).toHaveBeenCalledWith(
       expect.objectContaining({
         method: 'GET',
@@ -243,4 +248,111 @@ describe('custom provider network compatibility', () => {
       })
     )
   })
+
+  it.each([
+    { id: 'gateway-alias', level: 'medium', expected: { thinkingLevel: 'MEDIUM' } },
+    { id: 'gateway-alias', level: 'default', expected: undefined },
+    { id: 'gateway-alias', mode: 'budget', level: 'high', expected: { thinkingBudget: 24576 } },
+    { id: 'gemini-2.5-pro', level: 'low', expected: { thinkingBudget: 1024 } },
+    { id: 'gemini-3-pro-preview', level: 'high', expected: { thinkingLevel: 'HIGH' } },
+    { id: 'gemini-4-carbon', level: 'high', expected: { thinkingLevel: 'HIGH' } },
+    { id: 'gemini-4-hydrogen', level: 'xhigh', expected: { thinkingLevel: 'XHIGH' } },
+  ] as const)('serializes the Gemini setting for $id ($level) in both request modes', async (test) => {
+    const provider = 'my-gemini-group'
+    const info = withResolvedModelApiStyle(
+      { modelId: test.id, providerId: provider },
+      {
+        providerId: provider,
+        providerType: ModelProviderType.Gemini,
+        isCustom: true,
+        geminiThinkingMode: 'mode' in test ? test.mode : undefined,
+      }
+    )
+    expect(getReasoningControlOptions(provider, info).map(({ level }) => level)).toEqual([
+      'default',
+      'low',
+      ...(test.id === 'gemini-3-pro-preview' ? [] : ['medium']),
+      'high',
+      ...(test.id === 'gemini-4-hydrogen' ? ['xhigh'] : []),
+    ])
+    const selected = getReasoningProviderOptions(provider, info, test.level)
+    const key = `${provider}:${test.id}`
+    const { providerOptionsByModel } = SessionSettingsSchema.parse({
+      providerOptionsByModel: selected ? { [key]: selected } : undefined,
+    })
+    const providerOptions = providerOptionsByModel?.[key]
+    expect(providerOptions).toEqual(selected)
+    for (const stream of [false, true]) {
+      const response = JSON.stringify({
+        candidates: [{ content: { role: 'model', parts: [{ text: 'ok' }] }, finishReason: 'STOP' }],
+        usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 },
+      })
+      const apiRequest = vi.fn((_request: ApiRequestOptions) =>
+        Promise.resolve(
+          new Response(stream ? `data: ${response}\n\n` : response, {
+            headers: { 'content-type': stream ? 'text/event-stream' : 'application/json' },
+          })
+        )
+      )
+      const model = new CustomGemini(
+        { apiKey: 'test-key', apiHost: 'https://gemini.example.com', model: info, stream },
+        createDependencies(apiRequest)
+      )
+      await model.chat([{ role: 'user', content: 'hello' }], { providerOptions })
+      const request = apiRequest.mock.calls[0]?.[0]
+      expect(new URL(request.url).pathname).toContain(stream ? ':streamGenerateContent' : ':generateContent')
+      const body = JSON.parse(String(request.body))
+      expect(body).not.toHaveProperty('labels')
+      expect(body.generationConfig?.thinkingConfig).toEqual(
+        test.expected ? { ...test.expected, includeThoughts: true } : undefined
+      )
+    }
+  })
+
+  it.each(['generateContent', 'streamGenerateContent'] as const)(
+    'strips Gemini billing labels from %s requests',
+    async (endpoint) => {
+      const streaming = endpoint === 'streamGenerateContent'
+      const response = JSON.stringify({
+        candidates: [{ content: { role: 'model', parts: [{ text: 'ok' }] }, finishReason: 'STOP' }],
+        usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 },
+      })
+      const apiRequest = vi.fn((_request: ApiRequestOptions) =>
+        Promise.resolve(
+          new Response(streaming ? `data: ${response}\n\n` : response, {
+            headers: { 'content-type': streaming ? 'text/event-stream' : 'application/json' },
+          })
+        )
+      )
+      class TestCustomGemini extends CustomGemini {
+        getSdkModel() {
+          return this.getProvider().chat('gemini-test')
+        }
+      }
+      const model = new TestCustomGemini(
+        {
+          apiKey: 'test-key',
+          apiHost: 'https://gemini.example.com',
+          model: { modelId: 'gemini-test', type: 'chat' },
+        },
+        createDependencies(apiRequest)
+      )
+      const options = {
+        model: model.getSdkModel(),
+        prompt: 'hello',
+        maxRetries: 0,
+        providerOptions: { google: { labels: { tenant: 'test' } } },
+      }
+
+      const result = streaming ? streamText(options) : await generateText(options)
+      expect(await result.text).toBe('ok')
+
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+      const [request] = apiRequest.mock.calls[0]
+      expect(new URL(request.url).pathname).toBe(`/v1beta/models/gemini-test:${endpoint}`)
+      const body = JSON.parse(String(request.body))
+      expect(body).not.toHaveProperty('labels')
+      expect(body.contents).toEqual([{ role: 'user', parts: [{ text: 'hello' }] }])
+    }
+  )
 })

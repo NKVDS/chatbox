@@ -601,6 +601,8 @@
   "Help for {{name}}": "关于“{{name}}”的帮助",
   "Hide system prompt": "隐藏系统提示词",
   "High": "高",
+  "Extra high": "超高",
+  "Gemini thinking parameter": "Gemini 推理参数",
   "History": "历史记录",
   "Home Page": "主页",
   "Hotkeys": "快捷键",

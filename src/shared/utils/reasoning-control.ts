@@ -6,14 +6,17 @@ import type { MessageContentParts, ModelProvider, ProviderModelInfo, ProviderOpt
 import { ModelProviderEnum } from '../types'
 import {
   canDisableGoogleThinking,
+  getGeminiCompatibleLevels,
   type GoogleThinkingLevel,
   getGoogleThinkingMode,
   getSupportedGoogleThinkingLevels,
+  normalizeGeminiCompatibleThinking,
+  supportsGeminiExtraHigh,
 } from './google-thinking'
 
 // 'default' sends no reasoning-related parameters at all (the provider's server-side
 // default applies); 'off' force-sends the provider's explicit disable parameters.
-export type ReasoningControlLevel = 'default' | 'off' | 'low' | 'medium' | 'high'
+export type ReasoningControlLevel = 'default' | 'off' | 'low' | 'medium' | 'high' | 'xhigh'
 
 /**
  * Session-level storage for reasoning provider options. `providerOptionsByModel`
@@ -96,7 +99,7 @@ export interface ReasoningControlCapabilities {
 
 export interface ReasoningControlOption {
   level: ReasoningControlLevel
-  label: 'default' | 'off' | 'on' | 'low' | 'medium' | 'high'
+  label: ReasoningControlLevel | 'on'
 }
 
 const DEFAULT_CAPABILITIES: ReasoningControlCapabilities = {
@@ -104,7 +107,7 @@ const DEFAULT_CAPABILITIES: ReasoningControlCapabilities = {
   kind: 'toggle',
 }
 
-type ReasoningEffortLevel = Exclude<ReasoningControlLevel, 'default' | 'off'>
+type ReasoningEffortLevel = Exclude<ReasoningControlLevel, 'default' | 'off' | 'xhigh'>
 type DeepSeekReasoningEffort = 'low' | 'high' | 'max'
 
 const CLAUDE_BUDGET_BY_LEVEL: Record<ReasoningEffortLevel, number> = {
@@ -623,7 +626,7 @@ export function getReasoningControlCapabilities(
     return { supported: true, kind: 'budget' }
   }
   if (effectiveProvider === ModelProviderEnum.Gemini) {
-    const mode = getGoogleThinkingMode(modelId)
+    const mode = model.geminiThinkingMode ?? getGoogleThinkingMode(modelId)
     if (mode === 'budget') return { supported: true, kind: 'budget' }
     if (mode === 'level') return { supported: true, kind: 'level' }
   }
@@ -781,8 +784,12 @@ function deriveReasoningControlLevel(
     return normalizeEffortToLevel(reasoning.effort)
   }
   if (effectiveProvider === ModelProviderEnum.Gemini) {
-    const config = providerOptions?.google?.thinkingConfig
+    const saved = providerOptions?.google?.thinkingConfig
+    const config = model?.geminiThinkingMode
+      ? normalizeGeminiCompatibleThinking(model.modelId, model.geminiThinkingMode, saved)
+      : saved
     if (!config) return 'default'
+    if (config.thinkingLevel === 'xhigh') return model?.geminiThinkingMode ? 'xhigh' : 'default'
     if (config.includeThoughts === false) return 'off'
     if (config.thinkingLevel && config.thinkingLevel !== 'minimal') return config.thinkingLevel
     const budget = config.thinkingBudget
@@ -817,13 +824,18 @@ export function getReasoningControlOptions(
   const capabilities = getReasoningControlCapabilities(provider, model)
   if (!capabilities.supported) return []
 
-  const offOption: ReasoningControlOption[] = supportsExplicitDisable(
-    capabilities.kind,
-    getEffectiveProvider(provider, model),
-    model?.modelId || ''
-  )
-    ? [{ level: 'off', label: 'off' }]
-    : []
+  if (model?.geminiThinkingMode === 'level') {
+    return [
+      { level: 'default', label: 'default' },
+      ...getGeminiCompatibleLevels(model.modelId).map((level) => ({ level, label: level })),
+    ]
+  }
+
+  const offOption: ReasoningControlOption[] =
+    !model?.geminiThinkingMode &&
+    supportsExplicitDisable(capabilities.kind, getEffectiveProvider(provider, model), model?.modelId || '')
+      ? [{ level: 'off', label: 'off' }]
+      : []
 
   if (capabilities.kind === 'toggle') {
     return [{ level: 'default', label: 'default' }, ...offOption, { level: 'high', label: 'on' }]
@@ -848,13 +860,24 @@ export function getReasoningProviderOptions(
   if (!capabilities.supported) return previous
 
   const effectiveProvider = getEffectiveProvider(provider, model)
+  if (level === 'xhigh') {
+    if (
+      effectiveProvider !== ModelProviderEnum.Gemini ||
+      model?.geminiThinkingMode !== 'level' ||
+      !supportsGeminiExtraHigh(model.modelId)
+    )
+      return previous
+    return { ...previous, google: { thinkingConfig: { thinkingLevel: level, includeThoughts: true } } }
+  }
 
   // 'default' means "send no reasoning parameters": drop every reasoning namespace so the
   // provider's server-side default applies. Also the fallback for 'off' on models whose
   // thinking cannot be explicitly disabled.
   if (
     level === 'default' ||
-    (level === 'off' && !supportsExplicitDisable(capabilities.kind, effectiveProvider, model?.modelId || ''))
+    (level === 'off' &&
+      (model?.geminiThinkingMode ||
+        !supportsExplicitDisable(capabilities.kind, effectiveProvider, model?.modelId || '')))
   ) {
     return stripReasoningProviderOptions(previous)
   }

@@ -6,7 +6,7 @@ import { ApiError } from '../../../models/errors'
 import type { CallChatCompletionOptions } from '../../../models/types'
 import type { ProviderModelInfo } from '../../../types'
 import type { ModelDependencies } from '../../../types/adapters'
-import { normalizeGoogleThinkingConfig } from '../../../utils/google-thinking'
+import { normalizeGeminiCompatibleThinking, normalizeGoogleThinkingConfig } from '../../../utils/google-thinking'
 import { buildGeminiImageConfig } from '../gemini-types'
 import { isGeminiImageModel } from '../image-models'
 
@@ -55,12 +55,27 @@ export abstract class GeminiModel<TOptions extends GeminiModelOptions> extends A
       ],
     }
     const { thinkingConfig, ...googleOptions } = options.providerOptions?.google || {}
-    if (isModelSupportThinking && thinkingConfig) {
-      const normalizedThinkingConfig = normalizeGoogleThinkingConfig(this.options.model.modelId, thinkingConfig)
+    if (thinkingConfig && (this.options.model.geminiThinkingMode || isModelSupportThinking)) {
+      const { geminiThinkingMode, modelId } = this.options.model
+      const normalizedThinkingConfig = geminiThinkingMode
+        ? normalizeGeminiCompatibleThinking(modelId, geminiThinkingMode, thinkingConfig)
+        : normalizeGoogleThinkingConfig(modelId, {
+            ...thinkingConfig,
+            thinkingLevel: thinkingConfig.thinkingLevel === 'xhigh' ? undefined : thinkingConfig.thinkingLevel,
+          })
       providerParams = {
         ...providerParams,
         ...googleOptions,
-        ...(normalizedThinkingConfig ? { thinkingConfig: normalizedThinkingConfig } : {}),
+        ...(normalizedThinkingConfig
+          ? {
+              thinkingConfig: {
+                ...normalizedThinkingConfig,
+                // The installed SDK only accepts levels through high. CustomGemini restores XHIGH on the wire.
+                thinkingLevel:
+                  normalizedThinkingConfig.thinkingLevel === 'xhigh' ? 'high' : normalizedThinkingConfig.thinkingLevel,
+              },
+            }
+          : {}),
       }
     }
 

@@ -13,7 +13,10 @@ type SelectedModel = {
   modelId: string
 }
 
-type ReasoningProviderInfo = Pick<ProviderInfo, 'id' | 'type' | 'models' | 'defaultSettings'>
+type ReasoningProviderInfo = Pick<ProviderInfo, 'id' | 'type' | 'models' | 'defaultSettings'> & {
+  isCustom?: boolean
+  geminiThinkingMode?: ProviderModelInfo['geminiThinkingMode']
+}
 
 interface UseReasoningControlStateOptions {
   currentSessionId?: string
@@ -37,11 +40,13 @@ interface ReasoningControlState {
 
 function withProviderApiStyleFallback(
   modelInfo: ProviderModelInfo,
-  providerInfo?: Pick<ReasoningProviderInfo, 'id' | 'type'>
+  providerInfo?: ReasoningProviderInfo
 ): ProviderModelInfo {
   return withResolvedModelApiStyle(modelInfo, {
     providerId: providerInfo?.id,
     providerType: providerInfo?.type,
+    isCustom: providerInfo?.isCustom,
+    geminiThinkingMode: providerInfo?.geminiThinkingMode,
   })
 }
 

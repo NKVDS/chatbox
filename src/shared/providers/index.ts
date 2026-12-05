@@ -182,11 +182,12 @@ export function getModel(
     globalSettings,
     dependencies.platformType || 'desktop'
   )
-  const model = withReasoningApiStyle(
-    getModelConfig(settings, globalSettings, provider),
-    providerBaseInfo.type,
-    provider
-  )
+  const model = withResolvedModelApiStyle(getModelConfig(settings, globalSettings, provider), {
+    providerId: provider,
+    providerType: providerBaseInfo.type,
+    isCustom: providerBaseInfo.isCustom,
+    geminiThinkingMode: providerBaseInfo.isCustom ? providerBaseInfo.geminiThinkingMode : undefined,
+  })
 
   if (providerBaseInfo.isCustom) {
     const formattedApiPath = providerSetting.apiPath || providerBaseInfo.defaultSettings?.apiPath || ''

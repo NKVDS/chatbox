@@ -48,6 +48,27 @@ function renderButton(reasoningEffort: 'low' | 'medium' | 'high' = 'high') {
 }
 
 describe('ReasoningControlButton', () => {
+  test('reuses the thinking menu for Gemini 4 Extra high', async () => {
+    const onChange = vi.fn()
+    render(
+      <MantineProvider>
+        <ReasoningControlButton
+          provider="my-gemini-group"
+          model={{ modelId: 'gemini-4-hydrogen', apiStyle: 'google', geminiThinkingMode: 'level' }}
+          iconSize={22}
+          onChange={onChange}
+        />
+      </MantineProvider>
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Thinking: Default' }))
+    const extraHigh = await screen.findByTestId(TestId.reasoning.level('xhigh'))
+    expect(extraHigh.textContent).toContain('Extra high')
+    expect(extraHigh.querySelectorAll('[data-reasoning-dot="active"]')).toHaveLength(4)
+    fireEvent.click(extraHigh)
+    expect(onChange).toHaveBeenCalledWith('xhigh')
+  })
+
   test('shows Astra thinking controls and lets the user choose high effort', async () => {
     const onChange = vi.fn()
     render(

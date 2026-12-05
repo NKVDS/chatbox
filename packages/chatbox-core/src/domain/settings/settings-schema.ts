@@ -50,6 +50,7 @@ export const ProviderModelInfoSchema = z.object({
   providerId: z.string().optional().catch(undefined),
   type: z.enum(['chat', 'embedding', 'rerank', 'image']).optional().catch(undefined),
   apiStyle: z.enum(['google', 'openai', 'openai-responses', 'anthropic']).optional().catch(undefined),
+  geminiThinkingMode: z.enum(['level', 'budget']).optional().catch(undefined),
   nickname: z.string().optional().catch(undefined),
   labels: z.array(z.string()).optional().catch([]),
   capabilities: z
@@ -119,6 +120,7 @@ const BuiltinProviderBaseInfoSchema = z.object({
 
 const CustomProviderBaseInfoSchema = BuiltinProviderBaseInfoSchema.extend({
   id: z.string(),
+  geminiThinkingMode: z.enum(['level', 'budget']).optional().catch(undefined),
   iconUrl: z.string().optional().catch(undefined),
   isCustom: z.literal(true),
 })
@@ -149,7 +151,7 @@ const OpenAIParamsSchema = z.object({
 const GoogleParamsSchema = z.object({
   thinkingConfig: z.object({
     thinkingBudget: z.number().optional().catch(undefined),
-    thinkingLevel: z.enum(['minimal', 'low', 'medium', 'high']).optional().catch(undefined),
+    thinkingLevel: z.enum(['minimal', 'low', 'medium', 'high', 'xhigh']).optional().catch(undefined),
     includeThoughts: z.boolean().catch(true),
   }),
 })

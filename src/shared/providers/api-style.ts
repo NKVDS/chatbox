@@ -32,8 +32,22 @@ export function apiStyleFromProviderType(
  */
 export function withResolvedModelApiStyle(
   model: ProviderModelInfo,
-  options: { providerId?: string; providerType?: string }
+  options: {
+    providerId?: string
+    providerType?: string
+    isCustom?: boolean
+    geminiThinkingMode?: ProviderModelInfo['geminiThinkingMode']
+  }
 ): ProviderModelInfo {
+  if (options.isCustom && options.providerType === ModelProviderType.Gemini) {
+    const id = model.modelId.toLowerCase().split('/').at(-1) || ''
+    const geminiThinkingMode = /^gemini-2\.5(?:-|$)/.test(id)
+      ? 'budget'
+      : /^gemini-[34](?:[.-]|$)/.test(id)
+        ? 'level'
+        : (options.geminiThinkingMode ?? 'level')
+    return { ...model, apiStyle: 'google', geminiThinkingMode }
+  }
   if (options.providerId === 'github-copilot') {
     return applyGitHubCopilotModelMetadata(model)
   }

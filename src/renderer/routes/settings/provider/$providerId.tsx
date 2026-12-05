@@ -485,12 +485,7 @@ function ProviderSettings({ providerId }: { providerId: string }) {
   const isSystemManagedModelList = false
   const showApiKey =
     !isOAuthOnlyProvider &&
-    ![
-      ModelProviderEnum.Ollama,
-      ModelProviderEnum.LMStudio,
-      ModelProviderEnum.Bedrock,
-      '',
-    ].includes(baseInfo.id)
+    ![ModelProviderEnum.Ollama, ModelProviderEnum.LMStudio, ModelProviderEnum.Bedrock, ''].includes(baseInfo.id)
   const showNetworkCompatibility = showsNetworkCompatibility(baseInfo, platform.type)
   const customApiHost = normalizeAPIHost(providerSettings, baseInfo.type)
   const azureEndpoint = normalizeAzureEndpoint(providerSettings?.endpoint || baseInfo.defaultSettings?.endpoint || '')
@@ -630,6 +625,34 @@ function ProviderSettings({ providerId }: { providerId: string }) {
                   />
                 )}
               />
+              {baseInfo.type === ModelProviderType.Gemini && (
+                <SettingRow
+                  id="provider-gemini-thinking-mode"
+                  label={t('Gemini thinking parameter')}
+                  controlLayout="block"
+                  control={(fieldId) => (
+                    <AdaptiveSelect
+                      id={fieldId}
+                      value={baseInfo.geminiThinkingMode ?? 'auto'}
+                      data={[
+                        { value: 'auto', label: t('Auto') },
+                        { value: 'level', label: 'thinkingLevel' },
+                        { value: 'budget', label: 'thinkingBudget' },
+                      ]}
+                      onChange={(value) => {
+                        if (value !== 'auto' && value !== 'level' && value !== 'budget') return
+                        setSettings({
+                          customProviders: customProviders?.map((p) =>
+                            p.id === baseInfo.id
+                              ? { ...p, geminiThinkingMode: value === 'auto' ? undefined : value }
+                              : p
+                          ),
+                        })
+                      }}
+                    />
+                  )}
+                />
+              )}
             </>
           )}
 

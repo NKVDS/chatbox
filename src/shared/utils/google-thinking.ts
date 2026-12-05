@@ -7,6 +7,34 @@ export interface GoogleThinkingConfig {
   includeThoughts?: boolean
 }
 
+export function supportsGeminiExtraHigh(modelId: string): boolean {
+  return /(?:^|\/)gemini-4-(?:hydrogen|neon)(?:-|$)/i.test(modelId)
+}
+
+export function getGeminiCompatibleLevels(modelId: string): Array<'low' | 'medium' | 'high' | 'xhigh'> {
+  if (/(?:^|\/)gemini-3-pro(?:-|$)/i.test(modelId) && !/-image(?:-|$)/i.test(modelId)) return ['low', 'high']
+  return supportsGeminiExtraHigh(modelId) ? ['low', 'medium', 'high', 'xhigh'] : ['low', 'medium', 'high']
+}
+
+export function normalizeGeminiCompatibleThinking(
+  modelId: string,
+  mode: 'level' | 'budget',
+  config?: { thinkingLevel?: GoogleThinkingLevel | 'xhigh'; thinkingBudget?: number; includeThoughts?: boolean }
+) {
+  if (!config) return undefined
+  if (mode === 'budget') {
+    const budget = config.thinkingBudget
+    const maxBudget = /(?:^|\/)gemini-2\.5-pro(?:-|$)/i.test(modelId) ? 32768 : 24576
+    if (budget === undefined || !Number.isInteger(budget) || budget <= 0 || budget > maxBudget) return undefined
+    if (!canDisableGoogleThinking(modelId) && budget < 128) return undefined
+    return { thinkingBudget: budget, includeThoughts: config.includeThoughts }
+  }
+  const level = config.thinkingLevel
+  if (!level || level === 'minimal') return undefined
+  if (!getGeminiCompatibleLevels(modelId).includes(level)) return undefined
+  return { thinkingLevel: level, includeThoughts: config.includeThoughts }
+}
+
 const GOOGLE_THINKING_LEVELS_BY_MODEL: Array<[RegExp, GoogleThinkingLevel[]]> = [
   // https://ai.google.dev/gemini-api/docs/generate-content/thinking
   // Only documented model families opt into minimal; other matched models start at low.

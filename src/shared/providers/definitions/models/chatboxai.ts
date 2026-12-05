@@ -210,7 +210,10 @@ export default class ChatboxAI extends AbstractAISDKModel implements ModelInterf
       if (thinkingConfig) {
         providerOptions.thinkingConfig = {
           ...thinkingConfig,
-          thinkingLevel: normalizeGoogleThinkingLevel(this.options.model.modelId, thinkingConfig.thinkingLevel),
+          thinkingLevel: normalizeGoogleThinkingLevel(
+            this.options.model.modelId,
+            thinkingConfig.thinkingLevel === 'xhigh' ? undefined : thinkingConfig.thinkingLevel
+          ),
         }
       }
       return {
